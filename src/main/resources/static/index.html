@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Werewolf: Village of the Damned | Real-Time Multiplayer</title>
+    <meta name="description" content="A real-time multiplayer Werewolf / Mafia game with live STOMP WebSockets and secret roles.">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- SockJS and Stomp.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-night">
+    <!-- Background atmospheric glow -->
+    <div class="bg-glow moon-glow"></div>
+    <div class="bg-glow blood-glow"></div>
+
+    <div class="app-container">
+        <!-- Top Navigation Bar -->
+        <header class="top-nav">
+            <div class="logo">
+                <span class="logo-icon">🐺</span>
+                <h1>WEREWOLF <span>ONLINE</span></h1>
+            </div>
+            <div class="user-status-bar" id="userStatusBar" style="display: none;">
+                <button id="navLeaderboardBtn" class="btn btn-sm btn-outline" onclick="openLeaderboard()">🏆 Leaderboard</button>
+                <div class="user-pill">
+                    <span class="online-indicator"></span>
+                    <span id="navUsername">Player</span>
+                </div>
+                <button id="logoutBtn" class="btn btn-sm btn-outline">Logout</button>
+            </div>
+        </header>
+
+        <!-- Notification Toast -->
+        <div id="toast" class="toast hidden"></div>
+
+        <!-- 1. AUTH SCREEN (Register / Login) -->
+        <section id="authScreen" class="screen active">
+            <div class="auth-card glass-panel">
+                <div class="auth-tabs">
+                    <button class="tab-btn active" id="tabLoginBtn" onclick="switchAuthTab('login')">Login</button>
+                    <button class="tab-btn" id="tabRegisterBtn" onclick="switchAuthTab('register')">Register</button>
+                </div>
+
+                <!-- Login Form -->
+                <form id="loginForm" class="auth-form" onsubmit="handleLogin(event)">
+                    <h2>Welcome Back</h2>
+                    <p class="subtitle">Enter the village if you dare...</p>
+                    <div class="form-group">
+                        <label for="loginUsername">Username or Email</label>
+                        <input type="text" id="loginUsername" placeholder="e.g. sayan" required autocomplete="username">
+                    </div>
+                    <div class="form-group">
+                        <label for="loginPassword">Password</label>
+                        <input type="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block" id="loginSubmitBtn">Enter the Village</button>
+                </form>
+
+                <!-- Register Form -->
+                <form id="registerForm" class="auth-form hidden" onsubmit="handleRegister(event)">
+                    <h2>Create Identity</h2>
+                    <p class="subtitle">Join the multiplayer showdown</p>
+                    <div class="form-group">
+                        <label for="regUsername">Username</label>
+                        <input type="text" id="regUsername" placeholder="e.g. sayan" required minlength="3" maxlength="50">
+                    </div>
+                    <div class="form-group">
+                        <label for="regEmail">Email</label>
+                        <input type="email" id="regEmail" placeholder="sayan@example.com" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="regPassword">Password (min 6 characters)</label>
+                        <input type="password" id="regPassword" placeholder="••••••••" required minlength="6">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block" id="registerSubmitBtn">Create Account</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- 2. LOBBY SCREEN (Create / Join Room) -->
+        <section id="lobbyScreen" class="screen hidden">
+            <div class="lobby-grid">
+                <!-- Create Room Card -->
+                <div class="card glass-panel">
+                    <h2>🏰 Create Room</h2>
+                    <p class="card-desc">Host a new match and invite your friends with a unique code.</p>
+                    <form onsubmit="handleCreateRoom(event)">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="createMinPlayers">Min Players</label>
+                                <input type="number" id="createMinPlayers" value="4" min="4" max="12">
+                            </div>
+                            <div class="form-group">
+                                <label for="createMaxPlayers">Max Players</label>
+                                <input type="number" id="createMaxPlayers" value="8" min="4" max="20">
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-primary btn-block">Host New Game</button>
+                    </form>
+                </div>
+
+                <!-- Join by Code Card -->
+                <div class="card glass-panel">
+                    <h2>🔑 Join with Code</h2>
+                    <p class="card-desc">Have a 6-character room code from a friend?</p>
+                    <form onsubmit="handleJoinByCode(event)">
+                        <div class="form-group">
+                            <label for="joinRoomCodeInput">Room Code</label>
+                            <input type="text" id="joinRoomCodeInput" placeholder="e.g. ABC123" maxlength="10" style="text-transform: uppercase;" required>
+                        </div>
+                        <button type="submit" class="btn btn-secondary btn-block">Join Room</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Open Rooms List -->
+            <div class="open-rooms-container glass-panel">
+                <div class="panel-header">
+                    <h2>Active Open Lobbies</h2>
+                    <button class="btn btn-sm btn-outline" onclick="loadOpenRooms()">🔄 Refresh</button>
+                </div>
+                <div id="openRoomsList" class="open-rooms-grid">
+                    <p class="loading-text">Loading available rooms...</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. ROOM WAITING ROOM (Waiting for Players) -->
+        <section id="roomScreen" class="screen hidden">
+            <div class="waiting-room-header glass-panel">
+                <div class="room-code-badge">
+                    <span class="label">ROOM CODE:</span>
+                    <span class="code" id="displayRoomCode">------</span>
+                    <button class="btn-copy" onclick="copyRoomCode()" title="Copy room code">📋</button>
+                </div>
+                <div class="room-capacity-info" id="roomCapacityText">
+                    Waiting for players (0/0)
+                </div>
+                <div class="room-actions">
+                    <button id="startGameBtn" class="btn btn-success" style="display: none;" onclick="handleStartGame()">🚀 Start Game</button>
+                    <button class="btn btn-danger btn-sm" onclick="handleLeaveRoom()">Leave Room</button>
+                </div>
+            </div>
+
+            <div class="waiting-room-body glass-panel">
+                <h3>Players in Lobby</h3>
+                <div id="lobbyPlayersList" class="players-grid"></div>
+            </div>
+        </section>
+
+        <!-- 4. ACTIVE GAME ARENA -->
+        <section id="gameScreen" class="screen hidden">
+            <!-- Phase Status Header & Countdown Timer -->
+            <div class="game-phase-banner glass-panel">
+                <div class="phase-info">
+                    <span class="round-tag" id="gameRoundTag">ROUND 1</span>
+                    <h2 id="gamePhaseTitle">NIGHT PHASE</h2>
+                    <p id="gamePhaseDesc">The village falls asleep. Werewolves choose their victim.</p>
+                </div>
+                <div class="timer-box">
+                    <div class="timer-value" id="gameTimerValue">30s</div>
+                    <div class="timer-bar-wrapper">
+                        <div class="timer-bar" id="gameTimerBar" style="width: 100%;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="game-layout">
+                <!-- Left Column: My Secret Role & Action Panel -->
+                <div class="game-left-col">
+                    <!-- Secret Role Card -->
+                    <div class="role-card glass-panel" id="myRoleCard">
+                        <div class="role-badge" id="myRoleBadge">🧑‍🌾 VILLAGER</div>
+                        <h3 id="myRoleName">Villager</h3>
+                        <p class="role-desc" id="myRoleDesc">Discuss during the day and find the werewolves.</p>
+                        <div id="werewolfTeammatesBox" class="fellow-werewolves-box" style="display: none;">
+                            <strong>🐺 Fellow Pack:</strong> <span id="fellowWerewolvesList">None</span>
+                        </div>
+                    </div>
+
+                    <!-- Night / Day Action Panel -->
+                    <div class="action-panel glass-panel" id="actionPanel">
+                        <h3 id="actionPanelTitle">🎯 Action Panel</h3>
+                        <p id="actionPanelDesc" class="action-desc">Select a target player below:</p>
+                        <div id="actionTargetsList" class="action-targets-grid"></div>
+                    </div>
+
+                    <!-- Private Detective / System Feedback -->
+                    <div class="intel-box glass-panel" id="intelBox" style="display: none;">
+                        <h4>🔍 Private Intel</h4>
+                        <div id="intelContent">No reports yet.</div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Living Players & Live Discussion Chat -->
+                <div class="game-right-col">
+                    <!-- Players Status Grid -->
+                    <div class="live-players-panel glass-panel">
+                        <h3>Village Inhabitants</h3>
+                        <div id="gameLivingPlayersList" class="game-players-grid"></div>
+                    </div>
+
+                    <!-- Real-Time Chat Box -->
+                    <div class="chat-panel glass-panel">
+                        <div class="chat-tabs" id="chatTabsContainer" style="display: none;">
+                            <button class="chat-tab-btn active" id="publicChatTabBtn" onclick="switchChatTab('public')">Village Square 🗣️</button>
+                            <button class="chat-tab-btn" id="werewolfChatTabBtn" onclick="switchChatTab('werewolf')">Werewolf Den 🐺</button>
+                        </div>
+                        <div class="chat-messages" id="chatMessagesBox">
+                            <div class="chat-msg system-msg">Welcome to the game. Speak cautiously.</div>
+                        </div>
+                        <form class="chat-input-form" onsubmit="handleSendChat(event)">
+                            <input type="text" id="chatInput" placeholder="Type your message..." required autocomplete="off">
+                            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Announcements & Event Log -->
+            <div class="event-log-panel glass-panel">
+                <h3>📜 Village Chronicle (Events)</h3>
+                <div id="eventLogContainer" class="event-log-list"></div>
+            </div>
+        </section>
+
+        <!-- 5. GAME OVER MODAL -->
+        <div id="gameOverModal" class="modal-overlay hidden">
+            <div class="modal-card glass-panel">
+                <div class="modal-trophy" id="winnerEmoji">🏆</div>
+                <h2 id="winnerTitle">VILLAGERS WIN!</h2>
+                <p id="winnerDesc">All werewolves have been eliminated from the village.</p>
+                <div class="modal-actions">
+                    <button class="btn btn-primary" onclick="returnToLobby()">Return to Lobby</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 6. LEADERBOARD MODAL -->
+        <div id="leaderboardModal" class="modal-overlay hidden">
+            <div class="modal-card glass-panel" style="max-width: 620px; text-align: left;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <h2 style="font-size: 1.6rem; color: var(--color-accent-gold); margin: 0;">🏆 Village Hall of Fame</h2>
+                    <button class="btn btn-sm btn-outline" onclick="closeLeaderboard()">✖ Close</button>
+                </div>
+                <div class="leaderboard-table-wrapper">
+                    <table class="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Player</th>
+                                <th>Wins</th>
+                                <th>Matches</th>
+                                <th>Win Rate</th>
+                            </tr>
+                        </thead>
+                        <tbody id="leaderboardBody">
+                            <tr><td colspan="5" style="text-align: center;">Loading standings...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
