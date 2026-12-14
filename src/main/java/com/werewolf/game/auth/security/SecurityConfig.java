@@ -41,21 +41,18 @@ public class SecurityConfig {
                                 "/index.html",
                                 "/style.css",
                                 "/app.js",
+                                "/images/**",
                                 "/favicon.ico",
                                 "/api/auth/register",
                                 "/api/auth/login",
                                 "/api/health/**",
                                 "/ws/**",
-                                "/error",
-                                "/h2-console/**"
+                                "/error"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
                 .authenticationProvider(authenticationProvider())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
-
-        // Allow frames for H2 console if needed in dev
-        http.headers(headers -> headers.frameOptions(frame -> frame.sameOrigin()));
 
         return http.build();
     }

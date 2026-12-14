@@ -51,7 +51,14 @@ public class GameWebSocketController {
             return;
         }
 
+        String content = message.getContent() == null ? "" : message.getContent().trim();
+        if (content.isEmpty() || content.length() > 500) {
+            eventPublisher.sendPrivateMessage(username, "ERROR", "Chat message must be between 1 and 500 characters.", null);
+            return;
+        }
+
         message.setSender(username);
+        message.setContent(content);
 
         // Werewolf-only night chat
         if (message.isWerewolfOnly()) {

@@ -197,8 +197,8 @@ Phase timers are driven by Spring's `ScheduledExecutorService`:
 ### Quickstart (Zero-Setup Local Dev with In-Memory H2)
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/your-username/werewolf-game.git
-   cd werewolf-game
+   git clone https://github.com/ronye999901-maker/fisrtgame.git
+   cd fisrtgame
    ```
 2. **Run the application:**
    ```bash
@@ -229,14 +229,16 @@ The repository includes a comprehensive JUnit 5 test suite covering Security, JW
 mvn clean test
 ```
 
-**Test Summary (21 Tests Passing):**
+**Test Summary (25 Tests Passing):**
 - `AuthControllerTest` — Registration, login, duplicate detection, bad credentials, protected routes.
-- `GameEngineServiceTest` — Role distribution, Doctor protection shields, Detective probe reports, Day voting, Win condition calculations.
+- `GameControllerSecurityTest` — Participant-only game state access and host-only manual phase advancement.
+- `GameEngineServiceTest` — Role distribution, Doctor protection shields, Detective probe reports, Day voting, Win condition calculations, duplicate-start guard.
 - `GameEventPublisherTest` — Public topic broadcasting and private user queue routing.
 - `HealthControllerTest` — Liveness and status check.
 - `JwtServiceTest` — Token creation, signature verification, claim extraction.
-- `LeaderboardControllerTest` — Win rate computation and standings ranking.
+- `LeaderboardControllerTest` — Real per-player match aggregation, win rate computation, and standings ranking.
 - `RoomControllerTest` — Room creation, joining, capacity limits, host promotions, start permissions.
+- `WebSocketAuthInterceptorTest` — STOMP JWT authentication on `CONNECT` and room/werewolf channel authorization on `SUBSCRIBE`.
 
 ---
 

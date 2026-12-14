@@ -2,6 +2,7 @@ package com.werewolf.game;
 
 import com.werewolf.game.auth.model.User;
 import com.werewolf.game.auth.repository.UserRepository;
+import com.werewolf.game.common.exception.GameAlreadyStartedException;
 import com.werewolf.game.common.exception.InvalidVoteException;
 import com.werewolf.game.common.exception.PlayerAlreadyDeadException;
 import com.werewolf.game.game.dto.GameStateDTO;
@@ -12,6 +13,7 @@ import com.werewolf.game.game.model.Game;
 import com.werewolf.game.game.model.GamePlayer;
 import com.werewolf.game.game.model.Winner;
 import com.werewolf.game.game.repository.GameResultRepository;
+import com.werewolf.game.game.repository.PlayerGameRecordRepository;
 import com.werewolf.game.game.role.Role;
 import com.werewolf.game.game.service.GameEngineService;
 import com.werewolf.game.game.service.RoleDistributor;
@@ -48,8 +50,12 @@ class GameEngineServiceTest {
     @Autowired
     private GameResultRepository gameResultRepository;
 
+    @Autowired
+    private PlayerGameRecordRepository playerGameRecordRepository;
+
     @BeforeEach
     void setUp() {
+        playerGameRecordRepository.deleteAll();
         gameResultRepository.deleteAll();
         roomRepository.deleteAll();
         userRepository.deleteAll();
@@ -203,6 +209,17 @@ class GameEngineServiceTest {
 
         assertThrows(InvalidVoteException.class, () -> {
             gameEngineService.processDayVote(roomCode, "user1", user1Id);
+        });
+    }
+
+    @Test
+    @DisplayName("Starting an already active game should throw GameAlreadyStartedException")
+    void testDuplicateStartThrowsException() {
+        String roomCode = createRoomWithPlayers(4);
+        gameEngineService.initializeGame(roomCode, "user1");
+
+        assertThrows(GameAlreadyStartedException.class, () -> {
+            gameEngineService.initializeGame(roomCode, "user1");
         });
     }
 }

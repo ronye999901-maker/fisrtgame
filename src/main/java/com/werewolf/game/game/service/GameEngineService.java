@@ -1,7 +1,5 @@
 package com.werewolf.game.game.service;
 
-import com.werewolf.game.auth.model.User;
-import com.werewolf.game.auth.repository.UserRepository;
 import com.werewolf.game.common.exception.*;
 import com.werewolf.game.game.action.ActionType;
 import com.werewolf.game.game.action.PlayerAction;
@@ -9,14 +7,20 @@ import com.werewolf.game.game.dto.*;
 import com.werewolf.game.game.model.Game;
 import com.werewolf.game.game.model.GamePlayer;
 import com.werewolf.game.game.model.GameResult;
+import com.werewolf.game.game.model.PlayerGameRecord;
 import com.werewolf.game.game.model.Winner;
 import com.werewolf.game.game.repository.GameResultRepository;
+import com.werewolf.game.game.repository.PlayerGameRecordRepository;
 import com.werewolf.game.game.role.Role;
+import com.werewolf.game.game.role.Team;
 import com.werewolf.game.game.state.GamePhase;
 import com.werewolf.game.room.model.GameRoom;
 import com.werewolf.game.room.model.RoomPlayer;
 import com.werewolf.game.room.model.RoomStatus;
 import com.werewolf.game.room.repository.GameRoomRepository;
+import com.werewolf.game.websocket.service.GameEventPublisher;
+import com.werewolf.game.websocket.service.GameTimerService;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,9 +33,11 @@ import java.util.stream.Collectors;
 public class GameEngineService {
 
     private final GameRoomRepository roomRepository;
-    private final UserRepository userRepository;
     private final GameResultRepository gameResultRepository;
+    private final PlayerGameRecordRepository playerGameRecordRepository;
     private final RoleDistributor roleDistributor;
+    private final GameEventPublisher eventPublisher;
+    private final GameTimerService gameTimerService;
 
     // Active in-memory games mapped by roomCode
     private final Map<String, Game> activeGames = new ConcurrentHashMap<>();
@@ -40,14 +46,18 @@ public class GameEngineService {
 
     public GameEngineService(
             GameRoomRepository roomRepository,
-            UserRepository userRepository,
             GameResultRepository gameResultRepository,
-            RoleDistributor roleDistributor
+            PlayerGameRecordRepository playerGameRecordRepository,
+            RoleDistributor roleDistributor,
+            GameEventPublisher eventPublisher,
+            @Lazy GameTimerService gameTimerService
     ) {
         this.roomRepository = roomRepository;
-        this.userRepository = userRepository;
         this.gameResultRepository = gameResultRepository;
+        this.playerGameRecordRepository = playerGameRecordRepository;
         this.roleDistributor = roleDistributor;
+        this.eventPublisher = eventPublisher;
+        this.gameTimerService = gameTimerService;
     }
 
     private Object getLock(String roomCode) {
@@ -62,6 +72,10 @@ public class GameEngineService {
 
             if (!room.getHost().getUsername().equals(hostUsername)) {
                 throw new UnauthorizedGameActionException("Only the room host can start the game");
+            }
+
+            if (room.getStatus() != RoomStatus.WAITING) {
+                throw new GameAlreadyStartedException("Game in room " + roomCode + " has already started or finished");
             }
 
             if (room.getPlayers().size() < room.getMinPlayers()) {
@@ -88,9 +102,20 @@ public class GameEngineService {
             // Set initial Night phase
             game.setCurrentPhase(GamePhase.NIGHT);
             game.setPhaseStartTime(LocalDateTime.now());
-            game.setPhaseEndTime(LocalDateTime.now().plusSeconds(30));
+            game.setPhaseEndTime(LocalDateTime.now().plusSeconds(GameTimerService.NIGHT_DURATION_SECONDS));
 
             activeGames.put(roomCode, game);
+
+            // Notify players of their secret roles and start server-authoritative night timer
+            for (GamePlayer gp : gamePlayers) {
+                eventPublisher.sendPrivateMessage(
+                        gp.getUsername(),
+                        "ROLE_ASSIGNED",
+                        "Your secret role is: " + gp.getRole(),
+                        buildGameStateDTO(game, gp.getUsername())
+                );
+            }
+            gameTimerService.startNightPhaseTimer(roomCode);
 
             return buildGameStateDTO(game, hostUsername);
         }
@@ -99,6 +124,31 @@ public class GameEngineService {
     public GameStateDTO getGameState(String roomCode, String username) {
         Game game = getActiveGame(roomCode);
         return buildGameStateDTO(game, username);
+    }
+
+    public GameStateDTO getGameStateForPlayer(String roomCode, String username) {
+        GameStateDTO state = getGameState(roomCode, username);
+        if (state.getMyInfo() == null) {
+            throw new UnauthorizedGameActionException("You are not a participant in room " + roomCode);
+        }
+        return state;
+    }
+
+    public boolean isPlayerInGame(String roomCode, String username) {
+        Game game = activeGames.get(roomCode);
+        if (game == null) {
+            return false;
+        }
+        return game.getAllPlayers().stream().anyMatch(p -> p.getUsername().equals(username));
+    }
+
+    public boolean isWerewolfInGame(String roomCode, String username) {
+        Game game = activeGames.get(roomCode);
+        if (game == null) {
+            return false;
+        }
+        return game.getAllPlayers().stream()
+                .anyMatch(p -> p.getUsername().equals(username) && p.getRole() == Role.WEREWOLF);
     }
 
     public void processWerewolfVote(String roomCode, String werewolfUsername, Long targetUserId) {
@@ -351,9 +401,58 @@ public class GameEngineService {
         }
     }
 
+    @Transactional
+    public NightResultDTO resolveNightPhaseByHost(String roomCode, String requesterUsername) {
+        verifyRoomHost(roomCode, requesterUsername);
+        gameTimerService.cancelExistingTimer(roomCode);
+        NightResultDTO result = resolveNightPhase(roomCode);
+        eventPublisher.publishGameEvent(roomCode, "NIGHT_RESOLVED", result.getAnnouncement(), result);
+
+        GameStateDTO state = getGameState(roomCode, "SYSTEM");
+        if (state.getCurrentPhase() == GamePhase.GAME_OVER) {
+            eventPublisher.publishPhaseChange(roomCode, "GAME_OVER", Map.of("winner", state.getWinner()));
+        } else {
+            gameTimerService.startDiscussionPhaseTimer(roomCode);
+        }
+        return result;
+    }
+
+    @Transactional
+    public void startDayVotingByHost(String roomCode, String requesterUsername) {
+        verifyRoomHost(roomCode, requesterUsername);
+        gameTimerService.cancelExistingTimer(roomCode);
+        startDayVoting(roomCode);
+        gameTimerService.startVotingPhaseTimer(roomCode);
+    }
+
+    @Transactional
+    public VoteResultDTO resolveDayVotingByHost(String roomCode, String requesterUsername) {
+        verifyRoomHost(roomCode, requesterUsername);
+        gameTimerService.cancelExistingTimer(roomCode);
+        VoteResultDTO result = resolveDayVoting(roomCode);
+        eventPublisher.publishGameEvent(roomCode, "VOTE_RESOLVED", result.getAnnouncement(), result);
+
+        GameStateDTO state = getGameState(roomCode, "SYSTEM");
+        if (state.getCurrentPhase() == GamePhase.GAME_OVER) {
+            eventPublisher.publishPhaseChange(roomCode, "GAME_OVER", Map.of("winner", state.getWinner()));
+        } else {
+            gameTimerService.startNightPhaseTimer(roomCode);
+        }
+        return result;
+    }
+
+    private void verifyRoomHost(String roomCode, String requesterUsername) {
+        GameRoom room = roomRepository.findByRoomCode(roomCode)
+                .orElseThrow(() -> new RoomNotFoundException("Room not found: " + roomCode));
+        if (!room.getHost().getUsername().equals(requesterUsername)) {
+            throw new UnauthorizedGameActionException("Only the room host can manually advance game phases");
+        }
+    }
+
     private void finishGame(Game game, Winner winner) {
         game.setCurrentPhase(GamePhase.GAME_OVER);
         game.setWinner(winner);
+        LocalDateTime finishedAt = LocalDateTime.now();
 
         // Update database GameRoom status to FINISHED
         roomRepository.findByRoomCode(game.getRoomCode()).ifPresent(room -> {
@@ -369,9 +468,33 @@ public class GameEngineService {
                 game.getRoundNumber(),
                 game.getAllPlayers().size(),
                 game.getStartedAt(),
-                LocalDateTime.now()
+                finishedAt
         );
         gameResultRepository.save(result);
+
+        // Store per-player match records for accurate leaderboard stats
+        List<PlayerGameRecord> playerRecords = new ArrayList<>();
+        for (GamePlayer player : game.getAllPlayers()) {
+            boolean won = (player.getRole().getTeam() == Team.WEREWOLF && winner == Winner.WEREWOLVES)
+                    || (player.getRole().getTeam() == Team.VILLAGER && winner == Winner.VILLAGERS);
+            playerRecords.add(new PlayerGameRecord(
+                    game.getGameId(),
+                    game.getRoomCode(),
+                    player.getUserId(),
+                    player.getUsername(),
+                    player.getRole(),
+                    won,
+                    player.isAlive(),
+                    finishedAt
+            ));
+        }
+        playerGameRecordRepository.saveAll(playerRecords);
+
+        gameTimerService.cancelExistingTimer(game.getRoomCode());
+        gameTimerService.scheduleGameCleanup(() -> {
+            activeGames.remove(game.getRoomCode());
+            gameLocks.remove(game.getRoomCode());
+        });
     }
 
     private Game getActiveGame(String roomCode) {

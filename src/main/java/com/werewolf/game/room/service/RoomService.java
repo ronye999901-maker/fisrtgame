@@ -10,6 +10,7 @@ import com.werewolf.game.room.model.RoomPlayer;
 import com.werewolf.game.room.model.RoomStatus;
 import com.werewolf.game.room.repository.GameRoomRepository;
 import com.werewolf.game.room.util.RoomCodeGenerator;
+import com.werewolf.game.websocket.service.GameEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,10 +22,16 @@ public class RoomService {
 
     private final GameRoomRepository roomRepository;
     private final UserRepository userRepository;
+    private final GameEventPublisher eventPublisher;
 
-    public RoomService(GameRoomRepository roomRepository, UserRepository userRepository) {
+    public RoomService(
+            GameRoomRepository roomRepository,
+            UserRepository userRepository,
+            GameEventPublisher eventPublisher
+    ) {
         this.roomRepository = roomRepository;
         this.userRepository = userRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -81,7 +88,9 @@ public class RoomService {
 
         room.addPlayer(user, false);
         GameRoom saved = roomRepository.save(room);
-        return RoomResponseDTO.fromEntity(saved);
+        RoomResponseDTO dto = RoomResponseDTO.fromEntity(saved);
+        eventPublisher.publishGameEvent(roomCode, "PLAYER_JOINED", username + " joined the lobby.", dto);
+        return dto;
     }
 
     @Transactional
@@ -97,6 +106,7 @@ public class RoomService {
         // If no players remain, remove the room
         if (room.getPlayers().isEmpty()) {
             roomRepository.delete(room);
+            eventPublisher.publishGameEvent(roomCode, "PLAYER_LEFT", username + " left and the room was closed.", null);
             return null;
         }
 
@@ -108,7 +118,17 @@ public class RoomService {
         }
 
         GameRoom saved = roomRepository.save(room);
-        return RoomResponseDTO.fromEntity(saved);
+        RoomResponseDTO dto = RoomResponseDTO.fromEntity(saved);
+        eventPublisher.publishGameEvent(roomCode, "PLAYER_LEFT", username + " left the lobby.", dto);
+        return dto;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isUserInRoom(String roomCode, String username) {
+        return roomRepository.findByRoomCode(roomCode)
+                .map(room -> room.getPlayers().stream()
+                        .anyMatch(p -> p.getUser().getUsername().equals(username)))
+                .orElse(false);
     }
 
     @Transactional

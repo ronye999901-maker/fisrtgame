@@ -43,7 +43,7 @@ public class GameController {
             @PathVariable String roomCode,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        GameStateDTO state = gameEngineService.getGameState(roomCode, userDetails.getUsername());
+        GameStateDTO state = gameEngineService.getGameStateForPlayer(roomCode, userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Game state retrieved", state));
     }
 
@@ -83,17 +83,19 @@ public class GameController {
 
     @PostMapping("/{roomCode}/night/resolve")
     public ResponseEntity<ApiResponse<NightResultDTO>> resolveNight(
-            @PathVariable String roomCode
+            @PathVariable String roomCode,
+            @AuthenticationPrincipal UserDetails userDetails
     ) {
-        NightResultDTO result = gameEngineService.resolveNightPhase(roomCode);
+        NightResultDTO result = gameEngineService.resolveNightPhaseByHost(roomCode, userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Night phase resolved", result));
     }
 
     @PostMapping("/{roomCode}/day/start-voting")
     public ResponseEntity<ApiResponse<Void>> startDayVoting(
-            @PathVariable String roomCode
+            @PathVariable String roomCode,
+            @AuthenticationPrincipal UserDetails userDetails
     ) {
-        gameEngineService.startDayVoting(roomCode);
+        gameEngineService.startDayVotingByHost(roomCode, userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Day voting phase started", null));
     }
 
@@ -109,9 +111,10 @@ public class GameController {
 
     @PostMapping("/{roomCode}/day/resolve")
     public ResponseEntity<ApiResponse<VoteResultDTO>> resolveDay(
-            @PathVariable String roomCode
+            @PathVariable String roomCode,
+            @AuthenticationPrincipal UserDetails userDetails
     ) {
-        VoteResultDTO result = gameEngineService.resolveDayVoting(roomCode);
+        VoteResultDTO result = gameEngineService.resolveDayVotingByHost(roomCode, userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Day voting resolved", result));
     }
 

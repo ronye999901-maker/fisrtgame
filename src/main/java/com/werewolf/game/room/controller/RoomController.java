@@ -1,6 +1,7 @@
 package com.werewolf.game.room.controller;
 
 import com.werewolf.game.common.response.ApiResponse;
+import com.werewolf.game.game.service.GameEngineService;
 import com.werewolf.game.room.dto.CreateRoomRequest;
 import com.werewolf.game.room.dto.RoomResponseDTO;
 import com.werewolf.game.room.service.RoomService;
@@ -18,9 +19,11 @@ import java.util.List;
 public class RoomController {
 
     private final RoomService roomService;
+    private final GameEngineService gameEngineService;
 
-    public RoomController(RoomService roomService) {
+    public RoomController(RoomService roomService, GameEngineService gameEngineService) {
         this.roomService = roomService;
+        this.gameEngineService = gameEngineService;
     }
 
     @PostMapping
@@ -72,7 +75,8 @@ public class RoomController {
             @PathVariable String roomCode,
             @AuthenticationPrincipal UserDetails userDetails
     ) {
-        RoomResponseDTO room = roomService.startRoom(roomCode, userDetails.getUsername());
+        gameEngineService.initializeGame(roomCode, userDetails.getUsername());
+        RoomResponseDTO room = roomService.getRoomByCode(roomCode);
         return ResponseEntity.ok(ApiResponse.success("Game started successfully", room));
     }
 }
